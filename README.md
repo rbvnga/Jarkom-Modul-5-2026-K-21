@@ -1671,7 +1671,54 @@ EOF
 chmod +x /root/soal09-jalur-belakang-shigeru.sh
 ```
 
-# SOAL 10 
+# SOAL 10
+Soal meminta: Jalankan break_nat.sh di Misato dan Gendou (file sama, di masing-masing node), lalu perbaiki. Gejala: Unit-01/02/00 (Cage) tidak bisa ping 8.8.8.8, padahal Spy (Intel) normal dan ping Cage ke Lilith normal. Harus dijelaskan kenapa Cage terdampak tapi Intel tidak. Bukti: Unit-01 bisa ping 8.8.8.8, dan sebutkan di router mana alamat sumber diterjemahkan.
+
+Diagnosis:
+```
+# Misato
+iptables -t nat -S POSTROUTING
+# Gendou
+iptables -t nat -L POSTROUTING -n -v --line-numbers
+```
+Perbaikan: sh /root/soal10-pilot-terkunci-misato-gendou.sh di Misato, lalu di Gendou.
+
+```c
+cat > /root/soal10-pilot-terkunci-misato-gendou.sh <<'EOF'
+#!/bin/sh
+
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+CAGE=10.74.4.64/29
+WAN=eth0
+
+delrule() {   # hapus aturan nat sampai tidak ada lagi (maks 5x, anti loop)
+  for i in 1 2 3 4 5; do
+    iptables -t nat -C "$@" 2>/dev/null || break
+    iptables -t nat -D "$@"
+  done
+}
+
+case "$NODE" in
+  *misato*)
+    echo "===== Misato: SEBELUM ====="; iptables -t nat -S POSTROUTING
+    delrule POSTROUTING -s $CAGE ! -d 10.74.0.0/16 -o $WAN -j SNAT --to-source 172.31.99.1
+    echo "===== Misato: SESUDAH ====="; iptables -t nat -S POSTROUTING
+    ;;
+  *gendo*)
+    echo "===== Gendou: SEBELUM ====="; iptables -t nat -L POSTROUTING -n -v --line-numbers
+    delrule POSTROUTING -s $CAGE -o $WAN -j RETURN
+    # pastikan MASQUERADE normal tetap ada (idempotent)
+    iptables -t nat -C POSTROUTING -s 10.74.0.0/19 -o $WAN -j MASQUERADE 2>/dev/null || \
+      iptables -t nat -A POSTROUTING -s 10.74.0.0/19 -o $WAN -j MASQUERADE
+    echo "===== Gendou: SESUDAH ====="; iptables -t nat -L POSTROUTING -n -v --line-numbers
+    ;;
+  *) echo "Jalankan di Misato dan di Gendou (atau NODE=misato / NODE=gendo)."; exit 1;;
+esac
+echo "Uji: dari Unit-01 'ping -c3 8.8.8.8' (harus berhasil)"
+EOF
+chmod +x /root/soal10-pilot-terkunci-misato-gendou.sh
+````
 # SOAL 11
 Soal meminta: Tidak ada perangkat lain yang boleh mem-ping Casper, termasuk yang satu switch. Casper sendiri tetap boleh ping siapa saja, dan TCP 5000 tetap hidup. Bukti: ping ke Casper dari Balthasar dan Lilith gagal, ping dari Casper ke keduanya berhasil.
 
