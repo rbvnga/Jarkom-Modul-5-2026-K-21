@@ -1617,9 +1617,109 @@ done
 <img src="assets/soal8/tes-port.png">
 
 # SOAL 9
-# SOAL 10
+Soal meminta: Jalankan break_routing.sh di Shigeru, temukan penyebab Lilith tidak mendapat jawaban dari Armisael, lalu perbaiki. Petunjuk: Armisael masih bisa ping gateway-nya sendiri. Aturan sabotase (9, 10, 12): script rusak dijalankan tanpa membaca isinya, cari semua penyebab, perbaiki, jelaskan kenapa gejalanya begitu. Bukti: Lilith bisa ping Armisael kembali.
+
+Diagnosis di Shigeru:
+```c
+cat /proc/sys/net/ipv4/ip_forward
+ip rule
+ip route show table 100
+ip route
+```
+Perbaikan (ketik manual agar terlihat paham; isinya sama dengan script di bawah):
+```c
+sysctl -w net.ipv4.ip_forward=1
+ip rule del priority 90
+ip route flush table 100
+ip route del blackhole 10.74.4.72/29
+ip route replace default via 10.74.4.129 dev eth0
+```
+Script (jalankan di Shigeru):
+ ```c
+cat > /root/soal09-jalur-belakang-shigeru.sh <<'EOF'
+#!/bin/sh
+
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+case "$NODE" in *shigeru*) ;; *) echo "Script ini hanya untuk Shigeru (atau NODE=shigeru)."; exit 1;; esac
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+
+UP_GW=10.74.4.129     # Gendou sisi link L6
+UP_IF=eth0
+DOGMA=10.74.4.72/29
+
+echo "===== SEBELUM PERBAIKAN ====="
+echo "ip_forward = $(cat /proc/sys/net/ipv4/ip_forward)"
+ip rule; echo "--- tabel 100:"; ip route show table 100; echo "--- tabel main:"; ip route
+
+# 1. aktifkan kembali IP forwarding
+sysctl -w net.ipv4.ip_forward=1
+# 2. hapus rule policy-routing sabotase (prio 90 -> tabel 100) dan isi tabelnya
+ip rule show | grep 'lookup 100' | cut -d: -f1 | while read p; do ip rule del pref "$p"; done
+ip route flush table 100 2>/dev/null
+# 3. hapus blackhole ke subnet Dogma
+ip route del blackhole $DOGMA 2>/dev/null
+# 4. kembalikan default route ke Gendou (ke atas)
+ip route replace default via $UP_GW dev $UP_IF
+
+echo "===== SESUDAH PERBAIKAN ====="
+echo "ip_forward = $(cat /proc/sys/net/ipv4/ip_forward)"
+ip rule; ip route
+echo "--- jalur ke Lilith:"; ip route get 10.74.4.74
+echo "Uji: dari Lilith 'ping -c3 10.74.4.83' dan dari Armisael 'ping -c3 10.74.4.74'"
+EOF
+chmod +x /root/soal09-jalur-belakang-shigeru.sh
+```
+
+# SOAL 10 
 # SOAL 11
+Soal meminta: Tidak ada perangkat lain yang boleh mem-ping Casper, termasuk yang satu switch. Casper sendiri tetap boleh ping siapa saja, dan TCP 5000 tetap hidup. Bukti: ping ke Casper dari Balthasar dan Lilith gagal, ping dari Casper ke keduanya berhasil.
+
+Script (jalankan di Magi-Casper):
+```c
+cat > /root/soal11-casper-hantu.sh <<'EOF'
+#!/bin/sh
+
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+case "$NODE" in *casper*) ;; *) echo "Script ini hanya untuk Magi-Casper (atau NODE=casper)."; exit 1;; esac
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+command -v iptables >/dev/null 2>&1 || { echo "iptables belum terpasang (jalankan casper-pkg.sh)"; exit 1; }
+
+iptables -C INPUT -p icmp --icmp-type echo-request -j DROP 2>/dev/null || \
+  iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+iptables -S INPUT
+echo "Uji: ping ke 10.74.4.58 dari Balthasar/Lilith GAGAL; ping dari Casper ke 10.74.4.59 dan 10.74.4.74 BERHASIL"
+echo "     TCP 5000: echo hi | nc -q1 -w3 10.74.4.58 5000"
+EOF
+chmod +x /root/soal11-casper-hantu.sh
+```
 # SOAL 12
+
+Soal meminta: Jalankan break_fw.sh di Magi-Casper, lalu perbaiki tanpa membatalkan tujuan hardening. Gejala: Casper tidak bisa ping 8.8.8.8 dan tidak bisa apt-get update; Unit-00 tidak bisa connect ke TCP 5000 Casper. Syarat: Casper tetap menolak lalu lintas masuk yang tidak diizinkan, policy INPUT tetap DROP, ping ke Casper tetap ditolak. Bukti: nc dari Unit-00 ke Casper port 5000 berhasil dan apt-get update di Casper berhasil.
+
+Script (jalankan di Magi-Casper):
+
+```c
+cat > /root/soal12-casper-hardening.sh <<'EOF'
+#!/bin/sh
+
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+case "$NODE" in *casper*) ;; *) echo "Script ini hanya untuk Magi-Casper (atau NODE=casper)."; exit 1;; esac
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+command -v iptables >/dev/null 2>&1 || { echo "iptables belum terpasang"; exit 1; }
+
+echo "===== SEBELUM ====="; iptables -S
+iptables -F; iptables -X
+iptables -P OUTPUT ACCEPT; iptables -P FORWARD ACCEPT
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+iptables -A INPUT -p tcp --dport 5000 -j ACCEPT
+iptables -P INPUT DROP        # terakhir, setelah semua ACCEPT terpasang
+echo "===== SESUDAH ====="; iptables -S
+echo "Uji: ping -c2 8.8.8.8 ; apt-get update ; dari Unit-00: echo hi | nc -q1 -w3 10.74.4.58 5000"
+EOF
+chmod +x /root/soal12-casper-hardening.sh
+```
 # SOAL 13
 
 ## 13.1 Tujuan
@@ -1733,3 +1833,291 @@ ping -c 4 8.8.8.8
 ```
 
 <img src="assets/soal13/balthasar-unit01-lilith-melchior.png">
+
+# SOAL 14
+Soal meminta: Pen-Pen hanya boleh dihubungi sesuai jadwal, berlaku untuk ping dan TCP 80 dari mana pun asalnya. Jam komputer tidak boleh diubah.
+
+Script (jalankan di Pen-Pen):
+```c
+cat > /root/soal14-jam-kunjungan-penpen.sh <<'EOF'
+#!/bin/sh
+
+PILOT_START="01:00"
+PILOT_STOP="09:00"
+PILOT_DAYS="Mon,Tue,Wed,Thu,Fri"
+STAF_START="10:00"
+STAF_STOP="16:00"
+
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+case "$NODE" in *pen-pen*|*penpen*) ;; *) echo "Script ini hanya untuk Pen-Pen (atau NODE=penpen)."; exit 1;; esac
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+command -v iptables >/dev/null 2>&1 || { echo "iptables belum terpasang (jalankan penpen-pkg.sh)"; exit 1; }
+
+case "$MODE" in
+  cocok) S=$(date -u -d '1 hour ago' +%H:%M); E=$(date -u -d '1 hour' +%H:%M); D=$(date -u +%a)
+         PILOT_START=$S; PILOT_STOP=$E; PILOT_DAYS=$D; STAF_START=$S; STAF_STOP=$E ;;
+  tidak) S=$(date -u -d '2 hours' +%H:%M); E=$(date -u -d '4 hours' +%H:%M)
+         PILOT_START=$S; PILOT_STOP=$E; STAF_START=$S; STAF_STOP=$E ;;
+esac
+
+PILOTS="10.74.4.66 10.74.4.67 10.74.4.68 10.74.3.130"   # Unit-01 Unit-02 Unit-00 Sachiel
+STAF="10.74.4.74 10.74.4.75"                            # Lilith Adam
+DUMMY="10.74.4.51 10.74.4.50 10.74.4.102"               # Dummy-Plug Entry-Plug Spy
+
+iptables -F; iptables -X
+iptables -P INPUT ACCEPT; iptables -P FORWARD ACCEPT; iptables -P OUTPUT ACCEPT
+# aturan jadwal di paling atas (tanpa ESTABLISHED di atasnya)
+for ip in $DUMMY; do
+  iptables -A INPUT -s $ip -p icmp --icmp-type echo-request -j DROP
+  iptables -A INPUT -s $ip -p tcp --dport 80 -j REJECT --reject-with tcp-reset
+done
+for ip in $PILOTS; do
+  iptables -A INPUT -s $ip -p icmp --icmp-type echo-request -m time --timestart $PILOT_START --timestop $PILOT_STOP --weekdays $PILOT_DAYS -j ACCEPT
+  iptables -A INPUT -s $ip -p icmp --icmp-type echo-request -j DROP
+  iptables -A INPUT -s $ip -p tcp --dport 80 -m time --timestart $PILOT_START --timestop $PILOT_STOP --weekdays $PILOT_DAYS -j ACCEPT
+  iptables -A INPUT -s $ip -p tcp --dport 80 -j REJECT --reject-with tcp-reset
+done
+for ip in $STAF; do
+  iptables -A INPUT -s $ip -p icmp --icmp-type echo-request -m time --timestart $STAF_START --timestop $STAF_STOP -j ACCEPT
+  iptables -A INPUT -s $ip -p icmp --icmp-type echo-request -j DROP
+  iptables -A INPUT -s $ip -p tcp --dport 80 -m time --timestart $STAF_START --timestop $STAF_STOP -j ACCEPT
+  iptables -A INPUT -s $ip -p tcp --dport 80 -j REJECT --reject-with tcp-reset
+done
+echo "MODE=${MODE:-asli} | jam UTC Pen-Pen: $(date -u '+%a %H:%M')"
+echo "PILOT $PILOT_START-$PILOT_STOP ($PILOT_DAYS) | STAF $STAF_START-$STAF_STOP"
+iptables -S
+EOF
+chmod +x /root/soal14-jam-kunjungan-penpen.sh
+```
+# SOAL 15
+Soal meminta: Batasi Tokyo3-Core menjawab maksimal 5 ping per detik, buang kelebihannya. Tidak boleh mengganggu ping di bawah batas dan tidak boleh membatasi ping yang dikirim Tokyo3-Core sendiri. Periksa urutan rule dan jenis paketnya. Bukti: ping -i 0.1 -c50 dari Lilith sebagian hilang dan counter rule pembuangan naik; ping biasa dengan jeda minimal 3 detik semuanya berhasil.
+
+Script (jalankan di Tokyo3-Core):
+```c
+cat > /root/soal15-batas-ping-tokyo3core.sh <<'EOF'
+#!/bin/sh
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+case "$NODE" in *tokyo3*) ;; *) echo "Script ini hanya untuk Tokyo3-Core (atau NODE=tokyo3core)."; exit 1;; esac
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+command -v iptables >/dev/null 2>&1 || { echo "iptables belum terpasang"; exit 1; }
+
+iptables -C INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 5 -j ACCEPT 2>/dev/null || \
+  iptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 5 -j ACCEPT
+iptables -C INPUT -p icmp --icmp-type echo-request -j DROP 2>/dev/null || \
+  iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+iptables -L INPUT -v -n --line-numbers
+echo "Uji dari Lilith: ping -i 0.1 -c50 10.74.4.106 (sebagian hilang); ping biasa jeda 3 detik (semua berhasil)"
+EOF
+chmod +x /root/soal15-batas-ping-tokyo3core.sh
+```
+
+# SOAL 16
+Soal meminta: Setiap koneksi TCP dari Dummy-Plug ke port 22, 23, 3306 di Tokyo3-Core harus dicatat di log dengan prefix SCAN-NERV:, lalu ditolak seketika. Port 80 dan 8080 tetap bisa diakses, klien lain tidak boleh terganggu. Bukti: nc -w dari Dummy-Plug ke 22/23/3306 langsung ditolak, ke 80 dan 8080 berhasil; tunjukkan counter rule pencatatan (log kernel sering tidak terlihat di container).
+
+Script (jalankan di Tokyo3-Core):
+```c
+cat > /root/soal16-pencuri-dummyplug-tokyo3core.sh <<'EOF'
+#!/bin/sh
+
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+case "$NODE" in *tokyo3*) ;; *) echo "Script ini hanya untuk Tokyo3-Core (atau NODE=tokyo3core)."; exit 1;; esac
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+command -v iptables >/dev/null 2>&1 || { echo "iptables belum terpasang"; exit 1; }
+DUMMYPLUG=10.74.4.51
+
+iptables -C INPUT -s $DUMMYPLUG -p tcp --syn -m multiport --dports 22,23,3306 -j LOG --log-prefix "SCAN-NERV: " --log-level 4 2>/dev/null || \
+  iptables -I INPUT 1 -s $DUMMYPLUG -p tcp --syn -m multiport --dports 22,23,3306 -j LOG --log-prefix "SCAN-NERV: " --log-level 4
+iptables -C INPUT -s $DUMMYPLUG -p tcp --syn -m multiport --dports 22,23,3306 -j REJECT --reject-with tcp-reset 2>/dev/null || \
+  iptables -I INPUT 2 -s $DUMMYPLUG -p tcp --syn -m multiport --dports 22,23,3306 -j REJECT --reject-with tcp-reset
+iptables -L INPUT -v -n --line-numbers
+echo "Uji dari Dummy-Plug: nc -w3 -z 10.74.4.106 22/23/3306 (ditolak seketika); port 80/8080 berhasil"
+EOF
+chmod +x /root/soal16-pencuri-dummyplug-tokyo3core.sh
+```
+
+# SOAL 17 
+Soal meminta: Di Fuyutsuki (router gateway Switch-Terminal), alihkan setiap koneksi TCP dari Magi-Casper ke Zeruel supaya sampai di Pen-Pen. Casper tidak boleh sadar, balasan yang ia terima tetap terlihat datang dari Zeruel, ping tidak dialihkan. Listener port 9000 di Pen-Pen dan Zeruel. Bukti: dari Casper kirim pesan ke IP Zeruel port 9000, pesan muncul di Pen-Pen, bukan Zeruel, dan tunjukkan tabel conntrack di Fuyutsuki.
+
+```c
+cat > /root/soal17-dnat-casper-ke-penpen.sh <<'EOF'
+#!/bin/sh
+
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+
+listener9000() {
+  pkill -f 'nc -l -p 9000( |$)' 2>/dev/null
+  nohup sh -c 'while true; do nc -l -p 9000 >> /root/recv-9000.log 2>&1; done' >/dev/null 2>&1 &
+  sleep 1; (netstat -tln 2>/dev/null || ss -tln) | grep 9000
+  echo "Pesan masuk: cat /root/recv-9000.log"
+}
+
+case "$NODE" in
+  *fuyutsuki*)
+    sysctl -w net.ipv4.ip_forward=1
+    iptables -t nat -C PREROUTING -i eth3 -s 10.74.4.58 -d 10.74.4.82 -p tcp -j DNAT --to-destination 10.74.3.194 2>/dev/null || \
+      iptables -t nat -A PREROUTING -i eth3 -s 10.74.4.58 -d 10.74.4.82 -p tcp -j DNAT --to-destination 10.74.3.194
+    iptables -t nat -S
+    echo "Bukti: conntrack -L -p tcp | grep 9000  (atau cat /proc/net/nf_conntrack | grep 9000)"
+    echo "       iptables -t nat -L PREROUTING -v -n"
+    ;;
+  *pen-pen*|*penpen*|*zeruel*) listener9000 ;;
+  *casper*)
+    # kirim pesan; HOLD=1 menahan koneksi 30 detik supaya entri conntrack terlihat
+    if [ "$HOLD" = 1 ]; then (echo "halo zeruel"; sleep 30) | nc -w40 10.74.4.82 9000
+    else echo "halo zeruel" | nc -q1 -w3 10.74.4.82 9000; fi
+    echo "Cek: cat /root/recv-9000.log di Pen-Pen (ada) dan Zeruel (kosong)"
+    ;;
+  *) echo "Jalankan di Fuyutsuki, Pen-Pen, Zeruel, atau Casper (atau NODE=...)."; exit 1;;
+esac
+EOF
+chmod +x /root/soal17-dnat-casper-ke-penpen.sh
+```
+# SOAL 18
+Soal meminta: Pasang aturan di Shigeru: node di dalam zona (Monolith dan Radar) boleh memulai koneksi ke mana saja dan balasannya tetap sampai; node di luar zona tidak boleh memulai koneksi ke dalam zona. Pengecualian: ping dari subnet Terminal boleh masuk. Tolak berdasarkan arah datangnya (semua yang datang dari sisi Shigeru yang menghadap Gendo), jangan menulis subnet luar satu per satu. Bukti: ping Casper ke Zeruel berhasil, ping Lilith ke Zeruel gagal.
+
+```c
+cat > /root/soal18-gerbang-zona-shigeru.sh <<'EOF'
+#!/bin/sh
+# =============================================================================
+# SOAL 18 - Gerbang Monolith dan Radar
+# Node   : Shigeru
+# Zona sensitif = Switch-Monolith (eth2) + Switch-Radar (via Makoto, eth1).
+# Sisi Shigeru yang menghadap Gendou = eth0. Penolakan berdasarkan ARAH DATANG
+# (-i eth0), bukan daftar subnet, sehingga subnet baru otomatis terblokir.
+#   - balasan koneksi (ESTABLISHED,RELATED) diterima
+#   - pengecualian: ping (echo-request) dari subnet Terminal 10.74.4.56/29
+#   - semua lain dari eth0 -> DROP
+# Node dalam zona bebas memulai koneksi (tidak ada aturan keluar).
+# CATATAN: skrip ini membangun ulang chain FORWARD. Jika soal 19 sudah aktif,
+#          jalankan soal19-*.sh lagi setelah ini.
+# =============================================================================
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+case "$NODE" in *shigeru*) ;; *) echo "Script ini hanya untuk Shigeru (atau NODE=shigeru)."; exit 1;; esac
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+command -v iptables >/dev/null 2>&1 || { echo "iptables belum terpasang"; exit 1; }
+OUTSIDE=eth0
+TERMNET=10.74.4.56/29
+
+iptables -P FORWARD ACCEPT
+iptables -F FORWARD
+iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A FORWARD -i $OUTSIDE -s $TERMNET -p icmp --icmp-type echo-request -j ACCEPT
+iptables -A FORWARD -i $OUTSIDE -j DROP
+iptables -S FORWARD
+echo "Uji: ping 10.74.4.82 dari Casper BERHASIL, dari Lilith GAGAL"
+EOF
+chmod +x /root/soal18-gerbang-zona-shigeru.sh
+```
+# SOAL 19
+
+Soal meminta: Armisael tidak boleh bicara dengan siapa pun, tapi Zeruel tidak boleh ikut terhukum. Blokir semua lalu lintas masuk dan keluar Armisael, termasuk ke gateway dan tetangga satu switch. Isolasi tidak boleh dikerjakan di dalam Armisael. Listener TCP 9000 di Armisael, Zeruel, Lilith; ke Seele (8.8.8.8) pakai TCP 53. Bukti: ping dan nc dari Armisael ke Seele, Zeruel, Lilith gagal; ping dan nc dari Zeruel ke Seele dan Lilith berhasil.
+
+```c
+cat > /root/soal19-isolasi-armisael.sh <<'EOF'
+#!/bin/sh
+# =============================================================================
+# SOAL 19 - Hukuman untuk sang pengkhianat (Armisael 10.74.4.83)
+# Isolasi TIDAK dikerjakan di dalam Armisael. Jalankan file yang sama di:
+#   Shigeru : blok semua lalu lintas yang MELEWATI router + ke/dari gateway
+#   Zeruel  : blok tetangga satu switch (lalu lintasnya tidak lewat Shigeru)
+#   Armisael, Zeruel, Lilith : nyalakan listener TCP 9000 untuk uji nc
+# Zeruel tidak terhukum: aturannya hanya untuk alamat Armisael.
+# Seele = 8.8.8.8 (ping dan TCP 53).
+# Urutan: pasang paket (apt) di Armisael SEBELUM isolasi aktif.
+# =============================================================================
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+ARM=10.74.4.83
+
+listener9000() {
+  pkill -f 'nc -l -p 9000( |$)' 2>/dev/null
+  nohup sh -c 'while true; do nc -l -p 9000 >> /root/recv-9000.log 2>&1; done' >/dev/null 2>&1 &
+  sleep 1; (netstat -tln 2>/dev/null || ss -tln) | grep 9000
+}
+ins() { iptables -C "$@" 2>/dev/null || iptables -I "$@"; }   # sisip di paling atas, idempotent
+
+case "$NODE" in
+  *shigeru*)
+    ins FORWARD -s $ARM -j DROP      # Armisael -> mana pun (Seele, Lilith, ...)
+    ins FORWARD -d $ARM -j DROP      # mana pun -> Armisael
+    ins INPUT   -s $ARM -j DROP      # Armisael -> gateway (Shigeru sendiri)
+    ins OUTPUT  -d $ARM -j DROP      # gateway -> Armisael
+    iptables -S
+    ;;
+  *zeruel*)
+    ins INPUT  -s $ARM -j DROP
+    ins OUTPUT -d $ARM -j DROP
+    iptables -S
+    listener9000
+    ;;
+  *armisael*|*lilith*)
+    listener9000
+    echo "(Armisael tidak diisolasi dari dalam; isolasi di Shigeru dan Zeruel)"
+    ;;
+  *) echo "Jalankan di Shigeru, Zeruel, Armisael, atau Lilith (atau NODE=...)."; exit 1;;
+esac
+echo "Uji Armisael: ping dan 'nc -w3 -z' ke 8.8.8.8:53, 10.74.4.82:9000, 10.74.4.74:9000 GAGAL"
+echo "Uji Zeruel  : ping dan 'nc -w3 -z' ke 8.8.8.8:53 dan 10.74.4.74:9000 BERHASIL"
+EOF
+chmod +x /root/soal19-isolasi-armisael.sh
+```
+# SOAL 20
+
+Soal meminta: Pilih tiga node, minimal satu router. Di tiap node: simpan rule dengan iptables-save ke /root/<nama>.rules, hapus semua rule termasuk tabel nat dan rute buatan sendiri, lalu pulihkan dengan iptables-restore dan rute dengan /root/<nama>.sh. Lakukan pemulihan dua kali berturut-turut. Hasil harus sama, rule dan rute tidak dobel, node berfungsi seperti semula. Bukti: jumlah baris iptables -S dan iptables -t nat -S sama setelah pemulihan pertama dan kedua, dan node berfungsi lagi.
+
+```c
+cat > /root/soal20-uji-kebakaran.sh <<'EOF'
+#!/bin/sh
+# =============================================================================
+# SOAL 20 - Uji kebakaran Geofront
+# Node   : Fuyutsuki (router), Pen-Pen, Tokyo3-Core (file yang sama, per node)
+# Langkah: simpan rule (iptables-save) -> hapus semua rule + tabel nat + rute
+#          buatan sendiri -> pulihkan 2x berturut-turut dengan iptables-restore
+#          dan /root/<nama>.sh -> bandingkan jumlah baris.
+# Prasyarat: /root/<nama>.sh ada (fuyutsuki.sh / penpen.sh / tokyo3core.sh)
+#            dan aturan final node sudah aktif.
+# =============================================================================
+NODE=${NODE:-$(hostname | tr 'A-Z' 'a-z')}
+DIR=${DIR:-/root}
+[ "$(id -u)" = 0 ] || { echo "Harus root"; exit 1; }
+case "$NODE" in
+  *fuyutsuki*)       NAMA=fuyutsuki;  ROUTES="default 10.74.4.72/29 10.74.3.192/27" ;;
+  *pen-pen*|*penpen*) NAMA=penpen;    ROUTES="default" ;;
+  *tokyo3*)          NAMA=tokyo3core; ROUTES="default" ;;
+  *) echo "Jalankan di Fuyutsuki, Pen-Pen, atau Tokyo3-Core (atau NODE=...)."; exit 1;;
+esac
+[ -f "$DIR/$NAMA.sh" ] || { echo "$DIR/$NAMA.sh tidak ada. Buat dulu (script jaringan node)."; exit 1; }
+
+cnt() { echo "$1  filter=$(iptables -S | wc -l)  nat=$(iptables -t nat -S | wc -l)  rute=$(ip route | wc -l)"; }
+cnt_nolabel() { echo "$(iptables -S | wc -l) $(iptables -t nat -S | wc -l) $(ip route | wc -l)"; }
+restore() { iptables-restore < "$DIR/$NAMA.rules"; sh "$DIR/$NAMA.sh" >/dev/null 2>&1; }
+
+echo "##### 1. SIMPAN"
+iptables-save > "$DIR/$NAMA.rules"; ls -l "$DIR/$NAMA.rules"
+cnt AWAL; A=$(cnt_nolabel); iptables -S; iptables -t nat -S; ip route
+
+echo "##### 2. HANCURKAN (semua rule termasuk nat + rute buatan sendiri)"
+iptables -F; iptables -X; iptables -t nat -F; iptables -t nat -X
+iptables -P INPUT ACCEPT; iptables -P FORWARD ACCEPT; iptables -P OUTPUT ACCEPT
+for r in $ROUTES; do ip route del $r 2>/dev/null; done
+cnt HANCUR; iptables -S; iptables -t nat -S; ip route
+
+echo "##### 3. PULIHKAN PERTAMA"
+restore; cnt PULIH-1; B=$(cnt_nolabel)
+
+echo "##### 4. PULIHKAN KEDUA (berturut-turut)"
+restore; cnt PULIH-2; C=$(cnt_nolabel)
+
+echo "##### 5. CEK TIDAK DOBEL (harus kosong)"
+iptables -S | sort | uniq -d
+iptables -t nat -S | sort | uniq -d
+ip route | sort | uniq -d
+
+if [ "$A" = "$B" ] && [ "$B" = "$C" ]; then echo "[LULUS] AWAL = PULIH-1 = PULIH-2"
+else echo "[GAGAL] jumlah baris berbeda: AWAL=($A) PULIH-1=($B) PULIH-2=($C)"; fi
+echo "Bukti fungsi: lihat panduan soal 20 (ping/nc sesuai node)"
+EOF
+chmod +x /root/soal20-uji-kebakaran.sh
+```
+
