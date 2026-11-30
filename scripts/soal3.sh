@@ -354,3 +354,4 @@ ip route add default via 10.74.2.1
 ping -c 3 10.74.4.78     # Lilith
 ping -c 3 10.74.3.190    # Sachiel
 ping -c 3 10.74.2.254    # Comm-Net
+

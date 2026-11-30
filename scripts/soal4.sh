@@ -244,6 +244,9 @@ ip link set eth0 up
 ip route add default via 10.74.4.73
 echo "nameserver 8.8.8.8" > /etc/resolv.conf
 
+# GENDOU
+iptables -t nat -S
+
 # di Gendou, catat angka pkts
 iptables -t nat -L POSTROUTING -n -v
 # di Armisael
@@ -254,3 +257,6 @@ iptables -t nat -L POSTROUTING -n -v
 ping -c 3 8.8.8.8
 # di Gendou lagi: angka pkts naik
 iptables -t nat -L POSTROUTING -n -v
+
+ping -c 2 8.8.8.8
+ping -c 2 deb.debian.org

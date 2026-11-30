@@ -434,8 +434,55 @@ ip -br addr
 - Gendou: default route ke NAT1 (didapat otomatis dari DHCP, **jangan ditulis manual**) + rute ke tiap cabang.
 - Subnet dalam satu cabang yang bisa digabung **tepat** menjadi satu CIDR sudah diringkas.
 
-## Perbarui config router
 
+## Peringkasan CIDR 
+ 
+| Cabang | Subnet asli | Hasil | Keterangan |
+|---|---|---|---|
+| Yui | L8 10.74.4.136/30 + L9 10.74.4.140/30 | **10.74.4.136/29** | 136 kelipatan 8, tepat 136 sampai 143 |
+| Asuka | L12 10.74.4.152/30 + L13 10.74.4.156/30 | **10.74.4.152/29** | 152 kelipatan 8, tepat 152 sampai 159 |
+| Shigeru | Monolith 10.74.4.80/29 + Radar 10.74.4.88/29 | **10.74.4.80/28** | 80 kelipatan 16, tepat 80 sampai 95 |
+ 
+Yang **tidak** boleh digabung (jebakan):
+- **L15 (10.74.4.164/30) + L16 (10.74.4.168/30)** di cabang Fuyutsuki: terlihat bersebelahan, tapi 164 bukan kelipatan 8, jadi tidak bisa jadi /29. Tetap dua rute.
+- **Garden (4.0/27) + Dock (4.32/28)** di cabang Yui: totalnya 48 alamat, bukan pangkat dua.
+- **L10 (4.144/30) + L11 (4.148/30)**: bersebelahan dan sejajar, tapi beda cabang (Yui dan Hikari) dengan next hop berbeda.
+## Tabel rute Gendou (22 rute statis + 1 default dari DHCP)
+ 
+| Next hop | Cabang | Rute |
+|---|---|---|
+| 10.74.4.110 (Yui, eth1) | Yui | 10.74.0.0/23, 10.74.3.0/25, 10.74.4.0/27, 10.74.4.32/28, 10.74.4.136/29, 10.74.4.144/30 |
+| 10.74.4.114 (Hikari, eth2) | Hikari | 10.74.2.0/24, 10.74.3.224/27, 10.74.4.148/30 |
+| 10.74.4.118 (Asuka, eth3) | Asuka | 10.74.3.128/26, 10.74.4.48/29, 10.74.4.96/30, 10.74.4.152/29 |
+| 10.74.4.122 (Kaji, eth4) | Kaji | 10.74.4.100/30 |
+| 10.74.4.126 (Misato, eth5) | Misato | 10.74.4.64/29 |
+| 10.74.4.130 (Shigeru, eth6) | Shigeru | 10.74.4.80/28, 10.74.4.160/30 |
+| 10.74.4.134 (Fuyutsuki, eth7) | Fuyutsuki | 10.74.3.192/27, 10.74.4.56/29, 10.74.4.72/29, 10.74.4.164/30, 10.74.4.168/30 |
+ 
+Total 6 + 3 + 4 + 1 + 1 + 2 + 5 = 22. Cmd (10.74.4.104/30) dan link L1 sampai L7 sudah connected di Gendou.
+ 
+##  Rute router lain
+ 
+| Router | Default via | Rute ke bawah |
+|---|---|---|
+| Yui | 10.74.4.109 | 10.74.4.0/27 via .138 (Shinji), 10.74.0.0/23 via .142 (Rei), 10.74.4.32/28 via .146 (Mari) |
+| Hikari | 10.74.4.113 | 10.74.3.224/27 via .150 (Kaworu) |
+| Asuka | 10.74.4.117 | 10.74.3.128/26 via .154 (Kensuke), 10.74.4.48/29 via .158 (Ritsuko) |
+| Shigeru | 10.74.4.129 | 10.74.4.88/29 via .162 (Makoto) |
+| Fuyutsuki | 10.74.4.133 | 10.74.4.72/29 via .166 (Toji), 10.74.3.192/27 via .170 (Maya) |
+| Kaji | 10.74.4.121 | - |
+| Misato | 10.74.4.125 | - |
+| Shinji | 10.74.4.137 | - |
+| Rei | 10.74.4.141 | - |
+| Mari | 10.74.4.145 | - |
+| Kaworu | 10.74.4.149 | - |
+| Kensuke | 10.74.4.153 | - |
+| Ritsuko | 10.74.4.157 | - |
+| Makoto | 10.74.4.161 | - |
+| Toji | 10.74.4.165 | - |
+| Maya | 10.74.4.169 | - |
+ 
+---
 ### Gendou
  
 ```
@@ -853,5 +900,39 @@ ping -c 3 10.74.4.78     # Lilith
 ping -c 3 10.74.3.190    # Sachiel
 ping -c 3 10.74.2.254    # Comm-Net
 ```
-<img src="assets/soal3/tes-dari-amrisael.png">
+<img src="assets/soal3/tes-dari-armisael.png">
 <img src="assets/soal3/route-gendou.png">
+
+# SOAL 4 
+membuat router melakukan NAT (Network Address Translation) supaya seluruh jaringan internal 10.74.0.0/16 bisa mengakses jaringan luar (Internet/NAT Cloud). 
+
+Menambahkan konfigurasi pada **Gendou**
+```bash
+  up iptables -t nat -C POSTROUTING -o eth0 -s 10.74.0.0/16 -j MASQUERADE || iptables -t nat -A POSTROUTING -o eth0 -s 10.74.0.0/16 -j MASQUERADE
+  up echo "nameserver 8.8.8.8" > /etc/resolv.conf
+```
+**Semua node** yang nanti memasang paket harus bisa me-resolve nama domain. Penambahan Konfigurasi:
+```sh
+up echo "nameserver 8.8.8.8" > /etc/resolv.conf
+```
+## Bukti yang diminta
+ 
+Di **Armisael** dan **Lilith**
+ 
+```sh
+ping -c 3 8.8.8.8
+ping -c 3 deb.debian.org
+```
+ <img src="assets/soal4/tes-dari-armisael.png">
+<img src="assets/soal4/tes-dari-lilith.png">
+
+Di **Gendou**:
+ 
+```sh
+iptables -t nat -S
+iptables -t nat -L POSTROUTING -n -v
+```
+<img src="assets/soal4/cek-gendou.png">
+
+<img src="assets/soal4/uji-gendou-armisael.png">
+
