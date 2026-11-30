@@ -970,7 +970,7 @@ Chain dikosongkan lalu dibangun ulang, sehingga skrip aman dijalankan berulang k
 | Internal ke internet | `iptables -A FORWARD ! -i eth0 -o eth0 -s 10.74.0.0/16 -j ACCEPT` | (b) |
 | Antar-LAN | `iptables -A FORWARD ! -i eth0 ! -o eth0 -s 10.74.0.0/16 -d 10.74.0.0/16 -j ACCEPT` | (c) |
  
-### 3.4 Kunci
+### 5.4 Kunci
  
 ```sh
 iptables -P INPUT DROP
@@ -1366,7 +1366,7 @@ iface eth0 inet static
  
 ---
  
-## 5. Bukti yang diminta
+## Bukti yang diminta
  
 Di **Unit-01** (setelah stop dan start, untuk membuktikan IP bertahan setelah restart):
  
@@ -1382,3 +1382,354 @@ ping -c 3 10.74.3.130    # Sachiel
 ping -c 3 10.74.2.2      # Comm-Net
 ```
 <img src="assets/soal6/unit01-dan-armisael.png">
+
+# SOAL 7  
+1. Memasang **iptables** dan **netcat-traditional** lewat skrip `/root/<nama>.sh`.
+2. Menyalakan **listener `nc`** sesuai port di glosarium.
+3. Dari **Lilith**, mengirim pesan ke ketiganya dan ke **port 5001 Balthasar**.
+4. **Menampilkan pesan yang diterima** di tiap node.
+| Node | IP | Port TCP (glosarium) |
+|---|---|---|
+| Magi-Casper | 10.74.4.58 | 5000 |
+| Magi-Balthasar | 10.74.4.59 | 5000 dan 5001 |
+| Magi-Melchior | 10.74.4.60 | 5000 |
+ 
+## magi-balthasar
+ ```bash
+ #!/bin/sh
+PORTS="5000 5001"
+
+# DNS 
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+
+# Pasang paket kalau belum ada
+if ! command -v iptables >/dev/null 2>&1 || ! dpkg -s netcat-traditional >/dev/null 2>&1; then
+  apt-get update && apt-get install -y iptables netcat-traditional
+fi
+# Pastikan perintah "nc" adalah netcat-traditional
+update-alternatives --set nc /bin/nc.traditional >/dev/null 2>&1
+
+# Hentikan listener lama supaya tidak bentrok saat skrip dijalankan ulang
+stop_listener() {
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if tr '\0' ' ' 2>/dev/null < $d/cmdline | grep -q "nc -l -p $1"; then
+      kill $pid 2>/dev/null
+    fi
+  done
+}
+
+# Nyalakan listener di latar belakang (loop supaya hidup lagi setelah tiap koneksi)
+for p in $PORTS; do
+  stop_listener $p
+  nohup sh -c "while true; do nc -l -p $p >> /root/nc_$p.log; done" >/dev/null 2>&1 &
+done
+
+echo "Listener aktif di port: $PORTS"
+```
+## magi-casper
+```bash
+#!/bin/sh
+PORTS="5000"
+
+# DNS 
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+
+# Pasang paket kalau belum ada
+if ! command -v iptables >/dev/null 2>&1 || ! dpkg -s netcat-traditional >/dev/null 2>&1; then
+  apt-get update && apt-get install -y iptables netcat-traditional
+fi
+# Pastikan perintah "nc" adalah netcat-traditional
+update-alternatives --set nc /bin/nc.traditional >/dev/null 2>&1
+
+# Hentikan listener lama supaya tidak bentrok saat skrip dijalankan ulang
+stop_listener() {
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if tr '\0' ' ' 2>/dev/null < $d/cmdline | grep -q "nc -l -p $1"; then
+      kill $pid 2>/dev/null
+    fi
+  done
+}
+
+# Nyalakan listener di latar belakang (loop supaya hidup lagi setelah tiap koneksi)
+for p in $PORTS; do
+  stop_listener $p
+  nohup sh -c "while true; do nc -l -p $p >> /root/nc_$p.log; done" >/dev/null 2>&1 &
+done
+
+echo "Listener aktif di port: $PORTS"
+```
+## magi-melchior
+```bash
+#!/bin/sh
+PORTS="5000"
+
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+
+# Pasang paket kalau belum ada
+if ! command -v iptables >/dev/null 2>&1 || ! dpkg -s netcat-traditional >/dev/null 2>&1; then
+  apt-get update && apt-get install -y iptables netcat-traditional
+fi
+# Pastikan perintah "nc" adalah netcat-traditional
+update-alternatives --set nc /bin/nc.traditional >/dev/null 2>&1
+
+# Hentikan listener lama supaya tidak bentrok saat skrip dijalankan ulang
+stop_listener() {
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if tr '\0' ' ' 2>/dev/null < $d/cmdline | grep -q "nc -l -p $1"; then
+      kill $pid 2>/dev/null
+    fi
+  done
+}
+
+# Nyalakan listener di latar belakang (loop supaya hidup lagi setelah tiap koneksi)
+for p in $PORTS; do
+  stop_listener $p
+  nohup sh -c "while true; do nc -l -p $p >> /root/nc_$p.log; done" >/dev/null 2>&1 &
+done
+
+echo "Listener aktif di port: $PORTS"
+```
+## pembuktian
+- Cek listener
+```bash
+ss -ltn 
+```
+- Kirim pesan dari Lilith
+```bash
+for t in 10.74.4.58:5000 10.74.4.59:5000 10.74.4.59:5001 10.74.4.60:5000; do
+  h=${t%:*}; p=${t#*:}
+  s=$(date +%s)
+  echo "Pesan dari Lilith ke $t" | nc -w 3 $h $p
+  rc=$?
+  echo "$t exit=$rc durasi=$(( $(date +%s) - s ))s"
+done
+```
+- Tampilkan pesan yang diterima di tiap node
+```bash
+# Magi-Casper dan Magi-Melchior
+cat /root/nc_5000.log
+
+# Magi-Balthasar
+echo "--- port 5000 ---"; cat /root/nc_5000.log
+echo "--- port 5001 ---"; cat /root/nc_5001.log
+```
+<img src="assets/soal7/cek.png">
+
+# SOAL 8 
+Pen-Pen dan Tokyo3-Core sudah ditandai sebagai calon sasaran pertama SEELE. Sebelum dilindungi, keduanya harus melayani dulu agar kondisi normalnya diketahui. Yang diminta:
+
+- Koneksi ke port 80 dijawab Welcome to {hostname}.
+- Koneksi ke port 8080 di Tokyo3-Core dijawab syifa imutz.
+- Tunjukkan nc dari Lilith ke ketiga port itu.
+- Tunjukkan bahwa port yang tidak dilayani, misalnya 22, langsung gagal, bukan menggantung.
+## pen-pen
+```bash
+#!/bin/sh
+
+# DNS 
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+
+# Pasang paket kalau belum ada (iptables dipakai di soal 14)
+if ! command -v iptables >/dev/null 2>&1 || ! dpkg -s netcat-traditional >/dev/null 2>&1; then
+  apt-get update && apt-get install -y iptables netcat-traditional
+fi
+# Pastikan perintah "nc" adalah netcat-traditional
+update-alternatives --set nc /bin/nc.traditional >/dev/null 2>&1
+
+# Hentikan listener lama untuk port tertentu (spasi di akhir pola mencegah
+# port 80 ikut mematikan port 8080)
+stop_listener() {
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if tr '\0' ' ' 2>/dev/null < $d/cmdline | grep -q -e "-l -p $1 "; then
+      kill $pid 2>/dev/null
+    fi
+  done
+}
+
+
+# Soal 8: layanan
+# Port 80. Pesan dibuat tiap koneksi supaya hostname selalu terbaru.
+# -q 1: tutup koneksi 1 detik setelah pesan terkirim.
+stop_listener 80
+nohup sh -c 'while true; do echo "Welcome to $(hostname)" | nc -q 1 -l -p 80 || sleep 1; done' >/dev/null 2>&1 &
+
+echo "Pen-Pen melayani TCP 80"
+```
+
+## tokyo3-core
+```bash
+#!/bin/sh
+
+# DNS 
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+
+# Pasang paket kalau belum ada (iptables dipakai di soal 15 dan 16)
+if ! command -v iptables >/dev/null 2>&1 || ! dpkg -s netcat-traditional >/dev/null 2>&1; then
+  apt-get update && apt-get install -y iptables netcat-traditional
+fi
+# Pastikan perintah "nc" adalah netcat-traditional
+update-alternatives --set nc /bin/nc.traditional >/dev/null 2>&1
+
+# Hentikan listener lama untuk port tertentu (spasi di akhir pola mencegah
+# port 80 ikut mematikan port 8080)
+stop_listener() {
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if tr '\0' ' ' 2>/dev/null < $d/cmdline | grep -q -e "-l -p $1 "; then
+      kill $pid 2>/dev/null
+    fi
+  done
+}
+
+# Soal 8: layanan
+# -q 1: tutup koneksi 1 detik setelah pesan terkirim.
+stop_listener 80
+nohup sh -c 'while true; do echo "Welcome to $(hostname)" | nc -q 1 -l -p 80 || sleep 1; done' >/dev/null 2>&1 &
+
+stop_listener 8080
+nohup sh -c 'while true; do echo "syifa imutz" | nc -q 1 -l -p 8080 || sleep 1; done' >/dev/null 2>&1 &
+
+echo "Tokyo3-Core melayani TCP 80 dan 8080"
+```
+
+## pembuktian
+```bash
+ss -ltn 
+# UJI DARI LILITH
+for t in 10.74.3.194:80 10.74.4.106:80 10.74.4.106:8080 10.74.3.194:22 10.74.4.106:22; do
+  h=${t%:*}; p=${t#*:}
+  s=$(date +%s)
+  out=$(echo "tes" | nc -w 3 $h $p 2>&1)
+  rc=$?
+  echo "$t -> [$out] exit=$rc durasi=$(( $(date +%s) - s ))s"
+done
+
+```
+<img src="assets/soal8/tes-port.png">
+
+# SOAL 9
+# SOAL 10
+# SOAL 11
+# SOAL 12
+# SOAL 13
+
+## 13.1 Tujuan
+Balthasar menyimpan seluruh data Geofront, sehingga akses ke layanannya harus dibatasi:
+
+- Hanya **Casper** dan **semua Pilot** yang boleh menyambung ke **TCP 5000 dan 5001**.
+- Node lain (termasuk yang satu switch) harus **langsung ditolak**, bukan dibiarkan menggantung sampai timeout.
+- Lalu lintas lain tidak boleh terganggu (Balthasar tetap bisa `ping 8.8.8.8` dan menerima balasannya).
+
+## 13.2 Topologi dan Daftar IP
+
+| Node | IP | Status akses ke TCP 5000/5001 |
+|------|----|-------------------------------|
+| Balthasar | 10.74.4.59 | Server (target) |
+| Casper | 10.74.4.58 | Diizinkan |
+| Unit-01 (Pilot) | 10.74.4.66 | Diizinkan |
+| Unit-02 (Pilot) | 10.74.4.67 | Diizinkan |
+| Unit-00 (Pilot) | 10.74.4.68 | Diizinkan |
+| Sachiel (Pilot) | 10.74.3.130 | Diizinkan |
+| Lilith | - | Ditolak |
+| Melchior | - | Ditolak |
+| Node lain | - | Ditolak |
+
+## 13.3 Rancangan Solusi
+Firewall dibuat dengan **iptables** pada Balthasar menggunakan chain khusus bernama `BRANKAS`:
+
+1. Paket TCP ke port 5000 dan 5001 pada chain `INPUT` dilempar ke chain `BRANKAS`.
+2. Di `BRANKAS`, setiap IP yang diizinkan (Casper + semua Pilot) di-`ACCEPT`.
+3. Rule terakhir di `BRANKAS` adalah `REJECT --reject-with tcp-reset`, sehingga node lain langsung menerima **RST** dan koneksi gagal seketika.
+4. Policy `INPUT` **tidak diubah** (tetap `ACCEPT`), jadi lalu lintas selain port 5000/5001 (ICMP, DNS, balasan ke 8.8.8.8) tidak terganggu.
+
+### Alasan memilih REJECT, bukan DROP
+- `DROP` membuang paket tanpa balasan, sehingga klien menunggu sampai timeout.
+- `REJECT --reject-with tcp-reset` mengirim RST, sehingga klien langsung mendapat `Connection refused`.
+
+### Alasan memakai chain terpisah
+- Rule mudah dibangun ulang (`iptables -F BRANKAS`) tanpa menyentuh rule lain.
+- Skrip aman dijalankan berulang kali (idempoten), tanpa rule dobel.
+
+```bash
+#!/bin/sh
+
+PORTS="5000 5001"
+
+# Soal 13: yang boleh ke TCP 5000 dan 5001 (Casper + semua Pilot)
+CASPER=10.74.4.58
+PILOTS="10.74.4.66 10.74.4.67 10.74.4.68 10.74.3.130"   # Unit-01, Unit-02, Unit-00, Sachiel
+ALLOWED="$CASPER $PILOTS"
+
+# DNS 
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+
+# Pasang paket kalau belum ada
+if ! command -v iptables >/dev/null 2>&1 || ! dpkg -s netcat-traditional >/dev/null 2>&1; then
+  apt-get update && apt-get install -y iptables netcat-traditional
+fi
+# Pastikan perintah "nc" adalah netcat-traditional
+update-alternatives --set nc /bin/nc.traditional >/dev/null 2>&1
+
+# Hentikan listener lama supaya tidak bentrok saat skrip dijalankan ulang
+stop_listener() {
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if tr '\0' ' ' 2>/dev/null < $d/cmdline | grep -q "nc -l -p $1"; then
+      kill $pid 2>/dev/null
+    fi
+  done
+}
+
+# Nyalakan listener di latar belakang (loop supaya hidup lagi setelah tiap koneksi)
+for p in $PORTS; do
+  stop_listener $p
+  nohup sh -c "while true; do nc -l -p $p >> /root/nc_$p.log; done" >/dev/null 2>&1 &
+done
+
+echo "Listener aktif di port: $PORTS"
+
+
+# Soal 13: brankas Balthasar
+# membuat chain baru bernama BRANKAS
+iptables -N BRANKAS 2>/dev/null
+
+# menghapus semua rule lama pada chain tersebut.
+iptables -F BRANKAS
+
+# Hanya Casper dan semua Pilot yang boleh menyambung ke TCP 5000 dan 5001.
+for s in $ALLOWED; do
+  iptables -A BRANKAS -s $s -j ACCEPT
+done
+
+#menolak koneksi TCP dengan mengirim RST
+iptables -A BRANKAS -p tcp -j REJECT --reject-with tcp-reset
+
+# mengecek rule sudah ada atau belum, jika belum maka menambahkannya
+iptables -C INPUT -p tcp -m multiport --dports 5000,5001 -j BRANKAS 2>/dev/null || \
+iptables -I INPUT 1 -p tcp -m multiport --dports 5000,5001 -j BRANKAS
+
+echo "Brankas aktif: hanya $ALLOWED boleh ke TCP 5000 dan 5001"
+
+```
+
+# PENGECEKAN
+```bash 
+# UNIT-01 (succeded), LILITH (ditolak), MELCHIOR (ditolak)
+nc -vz 10.74.4.59 5000
+nc -vz 10.74.4.59 5001
+
+# BALTHASAR
+ping -c 4 8.8.8.8
+```
+
+<img src="assets/soal13/balthasar-unit01-lilith-melchior.png">
