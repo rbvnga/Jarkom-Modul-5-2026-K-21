@@ -1388,6 +1388,7 @@ ping -c 3 10.74.2.2      # Comm-Net
 2. Menyalakan **listener `nc`** sesuai port di glosarium.
 3. Dari **Lilith**, mengirim pesan ke ketiganya dan ke **port 5001 Balthasar**.
 4. **Menampilkan pesan yang diterima** di tiap node.
+
 | Node | IP | Port TCP (glosarium) |
 |---|---|---|
 | Magi-Casper | 10.74.4.58 | 5000 |
@@ -1759,6 +1760,7 @@ Firewall dibuat dengan **iptables** pada Balthasar menggunakan chain khusus bern
 - Rule mudah dibangun ulang (`iptables -F BRANKAS`) tanpa menyentuh rule lain.
 - Skrip aman dijalankan berulang kali (idempoten), tanpa rule dobel.
 
+## Magi-Balthasar
 ```bash
 #!/bin/sh
 
