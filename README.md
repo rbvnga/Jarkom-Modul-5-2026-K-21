@@ -17,16 +17,19 @@ Dummy-Plug → Switch-Lab → Ritsuko → Asuka → Gendou → Shigeru → Switc
 | L6 (Gendou - Shigeru) | 10.74.4.128/30 | Link Gendou ke Shigeru |
 | Monolith | 10.74.4.80/29 | LAN tempat Armisael berada |
  
-## 4. Penjelasan hitungan satu subnet: Switch-Quarters
- 
-Switch-Quarters dipilih karena subnet terbesar dan alokasinya pertama. Langkah hitungnya:
+## 4. Penjelasan hitungan satu subnet: Quarters
+Langkah hitungnya:
  
 1. **Kebutuhan IP.** Quarters berisi 500 host. Router Rei memerlukan satu IP sebagai gateway. IP terpakai = 500 + 1 = **501**.
 2. **Tambah alamat network dan broadcast.** Setiap subnet menyimpan dua alamat yang tidak bisa dipakai host: alamat network (paling awal) dan broadcast (paling akhir). Jumlah alamat yang diperlukan = 501 + 2 = **503**.
-3. **Cari bit host terkecil.** Dicari pangkat dua terkecil yang ≥ 503. 2^8 = 256 masih kurang, 2^9 = 512 sudah cukup. Jadi bit host **h = 9**.
+3. **Cari bit host terkecil.** Dicari pangkat dua terkecil yang ≥ 503. <br>
+2^8 = 256 masih kurang, 2^9 = 512 sudah cukup. Jadi bit host **h = 9**.
 4. **Prefix.** Prefix = 32 − 9 = **/23** (netmask 255.255.254.0). Ukuran blok = 512 alamat.
 5. **IP usable dan sisa.** IP usable = 512 − 2 = **510**. Sisa = 510 − 501 = **9**.
-6. **Alamat konkret.** Quarters mendapat blok pertama, jadi network = **10.74.0.0**. Gateway = IP usable pertama = **10.74.0.1**. Blok 512 alamat melewati batas oktet ketiga, sehingga broadcast = 10.74.0.0 + 511 = **10.74.1.255**. Range host = **10.74.0.1 – 10.74.1.254**. Node Quarters memakai 10.74.0.2.
+6. **Alamat konkret.** Quarters mendapat blok pertama, jadi network = **10.74.0.0**. <br>
+Gateway = IP usable pertama = **10.74.0.1**. <br>
+Blok 512 alamat melewati batas oktet ketiga, sehingga broadcast = 10.74.0.0 + 511 = **10.74.1.255**. <br> 
+Range host = **10.74.0.1 – 10.74.1.254**. Node Quarters memakai 10.74.0.2. <br>
 Hasil: **10.74.0.0/23**, gateway 10.74.0.1, broadcast 10.74.1.255, IP terpakai 501, sisa 9.
  
 
@@ -35,10 +38,7 @@ Hasil: **10.74.0.0/23**, gateway 10.74.0.1, broadcast 10.74.1.255, IP terpakai 5
 
  
 ## Langkah umum di setiap router
- 
-1. Pasang IP di tiap interface (`ip addr add ...`) lalu aktifkan (`ip link set ... up`).
-2. Aktifkan forwarding: `sysctl -w net.ipv4.ip_forward=1`
-3. Bukti: `ip -br addr` (atau `ip -br a`), lalu ping ke router tetangga di tiap link.
+IP forwarding ditulis lewat baris `post-up sysctl -w net.ipv4.ip_forward=1` di interface pertama, jadi aktif otomatis setiap node menyala.
  
 ## Gendou
  
